@@ -253,6 +253,7 @@ var actionCatalog = []catalogItem{
 	{"obs.scene.prev", "OBS: 前のシーン", ""},
 	{"obs.scene", "OBS: シーンを切り替える", "シーン名"},
 	{"obs.mute", "OBS: 音声ソースのミュート", "音声ソース名（例: マイク/AUX）"},
+	{"obs.filter.toggle", "OBS: フィルタの有効/無効を切り替える", "ソース名/フィルタ名（例: マイク/Reverb）"},
 }
 
 var statusCatalog = []catalogItem{
@@ -266,6 +267,7 @@ var statusCatalog = []catalogItem{
 	{"obs.virtualcam", "OBS: 仮想カメラ使用中なら光る", ""},
 	{"obs.scene", "OBS: シーン名を表示 / 指定したシーンなら光る", "シーン名（空なら今のシーン名を表示）"},
 	{"obs.muted", "OBS: 音声ソースがミュート中なら光る", "音声ソース名"},
+	{"obs.filter", "OBS: フィルタが有効なら光る", "ソース名/フィルタ名（例: マイク/Reverb）"},
 }
 
 type editTemplate struct {

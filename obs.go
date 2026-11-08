@@ -256,6 +256,37 @@ func obsToggleMute(c *Config, input string) error {
 	return obs.request(c, "ToggleInputMute", map[string]string{"inputName": input}, nil)
 }
 
+// arg は "ソース名/フィルタ名" の形（ソース名のほうに "/" は含められない）
+func splitSourceFilter(arg string) (source, filter string, err error) {
+	source, filter, ok := strings.Cut(arg, "/")
+	if !ok || source == "" || filter == "" {
+		return "", "", errors.New(`"ソース名/フィルタ名" の形で書いてください（例: obs.filter.toggle:マイク/Reverb）`)
+	}
+	return source, filter, nil
+}
+
+func obsFilterEnabled(c *Config, source, filter string) (bool, error) {
+	var res struct {
+		Enabled bool `json:"filterEnabled"`
+	}
+	err := obs.request(c, "GetSourceFilter", map[string]string{"sourceName": source, "filterName": filter}, &res)
+	return res.Enabled, err
+}
+
+func obsToggleFilter(c *Config, arg string) error {
+	source, filter, err := splitSourceFilter(arg)
+	if err != nil {
+		return err
+	}
+	enabled, err := obsFilterEnabled(c, source, filter)
+	if err != nil {
+		return err
+	}
+	return obs.request(c, "SetSourceFilterEnabled", map[string]any{
+		"sourceName": source, "filterName": filter, "filterEnabled": !enabled,
+	}, nil)
+}
+
 // ---- 状態 ----
 
 func obsOutputActive(typ string) func(*Config, string) (State, error) {
@@ -297,4 +328,16 @@ func obsMutedStatus(c *Config, input string) (State, error) {
 		return State{}, err
 	}
 	return State{On: res.Muted}, nil
+}
+
+func obsFilterStatus(c *Config, arg string) (State, error) {
+	source, filter, err := splitSourceFilter(arg)
+	if err != nil {
+		return State{}, err
+	}
+	enabled, err := obsFilterEnabled(c, source, filter)
+	if err != nil {
+		return State{}, err
+	}
+	return State{On: enabled}, nil
 }

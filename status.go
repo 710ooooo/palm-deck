@@ -48,6 +48,7 @@ var builtinStatuses = map[string]func(c *Config, arg string) (State, error){
 	"obs.virtualcam": obsOutputActive("GetVirtualCamStatus"),
 	"obs.scene":      obsSceneStatus,
 	"obs.muted":      obsMutedStatus,
+	"obs.filter":     obsFilterStatus,
 }
 
 // スマホが何台あっても同じ状態を何度も調べないよう、少しの間だけ覚えておく

@@ -40,6 +40,7 @@ var builtinActions = map[string]func(c *Config, arg string) error{
 	"obs.scene.next":        func(c *Config, _ string) error { return obsStepScene(c, +1) },
 	"obs.scene.prev":        func(c *Config, _ string) error { return obsStepScene(c, -1) },
 	"obs.mute":              obsToggleMute,
+	"obs.filter.toggle":     obsToggleFilter,
 }
 
 func noArg(f func() error) func(*Config, string) error {

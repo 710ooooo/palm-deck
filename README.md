@@ -125,6 +125,7 @@ curl -X POST -H "X-Token: トークン" http://localhost:8765/api/run/ボタン�
   - `obs.scene.next` / `obs.scene.prev`: OBS の次 / 前のシーンへ
   - `obs.scene:シーン名`: OBS のシーンを切り替えます
   - `obs.mute:音声ソース名`: OBS の音声ソース（例: `obs.mute:マイク/AUX`）のミュート
+  - `obs.filter.toggle:ソース名/フィルタ名`: OBS のソースに付けたフィルタ（例: `obs.filter.toggle:マイク/Reverb`）の有効・無効を切り替えます。リバーブなどの VST フィルタをあらかじめマイクに追加しておけば、歌うときだけ ON にできます
 - **`keys`**: キーを押します（例: `ctrl+shift+m`、`alt+a`、`cmd+shift+a`、`k`、`f5`、`printscreen`）
   - 修飾キーは `ctrl` / `shift` / `alt`（Mac の option）/ `cmd`（Mac の ⌘、Windows キー、Super キー）
   - `"focus": "YouTube"` を一緒に書くと、タイトルにその文字を含むウィンドウを前に出してからキーを押します（Mac はアプリ名を書きます。例: `"focus": "Discord"`）
@@ -146,6 +147,7 @@ curl -X POST -H "X-Token: トークン" http://localhost:8765/api/run/ボタン�
   - `obs.streaming` / `obs.recording` / `obs.virtualcam`: OBS が配信中 / 録画中 / 仮想カメラ使用中か（配信・録画中は経過時間も出ます）
   - `obs.scene`: 今のシーン名。`obs.scene:シーン名` と書くと、そのシーンのときに光ります
   - `obs.muted:音声ソース名`: OBS の音声ソースがミュート中か
+  - `obs.filter:ソース名/フィルタ名`: OBS のそのフィルタが有効かどうか
 - **`statusCmd`**: 状態を調べるコマンド。`on` / `off`（`true` / `false` なども可）を出力するとボタンが光る・消える、それ以外の文字を出力するとボタンに表示されます（例: `"statusCmd": "date +%H:%M"`）
 
 状態が on のときは、ボタンが白い枠で光ります。`onIcon` / `onColor` を書くと、on のときのアイコンと色を変えられます。
