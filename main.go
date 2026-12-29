@@ -34,6 +34,8 @@ type Button struct {
 	Icon      string `json:"icon,omitempty"`      // 絵文字
 	Image     string `json:"image,omitempty"`     // 画像アイコン（設定フォルダの icons/ の中のファイル名）。icon より優先
 	ImageFill bool   `json:"imageFill,omitempty"` // 画像をボタン全体に広げる（端は切れる）
+	Model     string `json:"model,omitempty"`     // キャラの 3D モデル（設定フォルダの models/ の中のファイル名）。書くとボタンの代わりにキャラを出す
+	View      string `json:"view,omitempty"`      // キャラの写し方。空なら上半身、full は全身、face は顔
 	Color     string `json:"color,omitempty"`
 	Page      string `json:"page,omitempty"` // 表示するページ（省略すると最初のページ）
 	W         int    `json:"w,omitempty"`    // 横に何マス使うか（省略すると 1）
@@ -71,6 +73,8 @@ type publicButton struct {
 	Icon      string `json:"icon,omitempty"`
 	Image     string `json:"image,omitempty"`
 	ImageFill bool   `json:"imageFill,omitempty"`
+	Model     string `json:"model,omitempty"`
+	View      string `json:"view,omitempty"`
 	Color     string `json:"color,omitempty"`
 	Page      string `json:"page"`
 	W         int    `json:"w,omitempty"`
@@ -78,6 +82,7 @@ type publicButton struct {
 	OnIcon    string `json:"onIcon,omitempty"`
 	OnColor   string `json:"onColor,omitempty"`
 	HasStatus bool   `json:"hasStatus,omitempty"`
+	HasAction bool   `json:"hasAction,omitempty"`
 	Hidden    bool   `json:"hidden,omitempty"`
 }
 
@@ -85,6 +90,7 @@ type server struct {
 	mu         sync.Mutex // buttons.json の読み書きを直列にする
 	configPath string
 	iconDir    string // 画像アイコンの置き場所
+	modelDir   string // キャラの 3D モデルの置き場所
 	token      string
 	editToken  string // 編集画面 (/edit) 用。起動するたびに変わる
 	port       string
@@ -117,6 +123,7 @@ func main() {
 	s.token = token
 	s.editToken = newEditToken()
 	s.iconDir = filepath.Join(*dir, "icons")
+	s.modelDir = filepath.Join(*dir, "models")
 	s.port = fmt.Sprint(*port)
 
 	static, _ := fs.Sub(staticFiles, "static")
@@ -127,12 +134,16 @@ func main() {
 	mux.HandleFunc("GET /api/status", s.auth(s.handleStatus))
 	mux.HandleFunc("POST /api/run/{id}", s.auth(s.handleRun))
 	mux.HandleFunc("POST /api/layout", s.auth(s.handleLayout))
+	mux.HandleFunc("GET /api/mood", s.auth(s.handleMood))
+	mux.HandleFunc("GET /api/model/{name}", s.auth(s.handleModel))
 	mux.HandleFunc("GET /edit", s.handleEdit)
 	mux.HandleFunc("GET /api/edit/config", s.editAuth(s.handleEditGet))
 	mux.HandleFunc("PUT /api/edit/config", s.editAuth(s.handleEditPut))
 	mux.HandleFunc("POST /api/edit/run", s.editAuth(s.handleEditRun))
 	mux.HandleFunc("POST /api/edit/icon", s.editAuth(s.handleIconUpload))
 	mux.HandleFunc("POST /api/edit/icon/fetch", s.editAuth(s.handleIconFetch))
+	mux.HandleFunc("POST /api/edit/model", s.editAuth(s.handleModelUpload))
+	mux.HandleFunc("GET /api/edit/model/{name}", s.editAuth(s.handleModel))
 	mux.HandleFunc("GET /icons/{name}", s.handleIcon)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
