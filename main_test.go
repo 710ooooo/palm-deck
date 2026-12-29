@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -281,6 +283,8 @@ func TestValidateConfig(t *testing.T) {
 		"不明な操作":  func(c *Config) { c.Buttons[0].Action = "nope" },
 		"キー":     func(c *Config) { c.Buttons[1].Keys = "ctrl+" },
 		"状態 2 つ": func(c *Config) { c.Buttons[0].StatusCmd = "date" },
+		"モデル名":   func(c *Config) { c.Buttons[2].Model = "../token" },
+		"写し方":    func(c *Config) { c.Buttons[2].View = "nope" },
 		"不明な状態":  func(c *Config) { c.Buttons[0].Status = "nope" },
 	}
 	for name, f := range bad {
@@ -417,6 +421,52 @@ func TestIcons(t *testing.T) {
 	for _, bad := range []string{"../token", "..%2Ftoken", "abc.png", "0123456789abcdef.exe"} {
 		if w := get(bad); w.Code != 404 {
 			t.Errorf("%s: %d", bad, w.Code)
+		}
+	}
+}
+
+func glb(js string) string {
+	var b strings.Builder
+	binary.Write(&b, binary.LittleEndian, []uint32{0x46546C67, 2, uint32(20 + len(js)), uint32(len(js)), 0x4E4F534A})
+	return b.String() + js
+}
+
+func TestModels(t *testing.T) {
+	s := &server{modelDir: t.TempDir(), token: "phone"}
+	var name string
+	for _, js := range []string{`{"extensions":{"VRM":{}}}`, `{"extensions":{"VRMC_vrm":{"specVersion":"1.0"}}}`} {
+		n, err := s.saveModel(strings.NewReader(glb(js)))
+		if err != nil || !modelName.MatchString(n) {
+			t.Fatalf("saveModel(%s) = %q, %v", js, n, err)
+		}
+		if again, err := s.saveModel(strings.NewReader(glb(js))); err != nil || again != n {
+			t.Errorf("同じモデルの 2 回目: %q, %v", again, err)
+		}
+		name = n
+	}
+	for _, bad := range []string{"", "hello", strings.Repeat("x", 100), glb(`{"asset":{}}`), glb(`{"extensions":`)} {
+		if n, err := s.saveModel(strings.NewReader(bad)); err == nil {
+			t.Errorf("VRM でないものが保存できてしまう: %q -> %s", bad, n)
+		}
+	}
+	if es, _ := os.ReadDir(s.modelDir); len(es) != 2 {
+		t.Errorf("一時ファイルが残っている: %v", es)
+	}
+
+	get := func(n, tok string) int {
+		r := httptest.NewRequest("GET", "/api/model/x", nil)
+		r.SetPathValue("name", n)
+		r.Header.Set("X-Token", tok)
+		w := httptest.NewRecorder()
+		s.auth(s.handleModel)(w, r)
+		return w.Code
+	}
+	for _, c := range []struct {
+		name, tok string
+		want      int
+	}{{name, "phone", 200}, {name, "", 401}, {"../token", "phone", 404}, {"0123456789abcdef.vrm", "phone", 404}} {
+		if got := get(c.name, c.tok); got != c.want {
+			t.Errorf("%s (%s): %d; want %d", c.name, c.tok, got, c.want)
 		}
 	}
 }

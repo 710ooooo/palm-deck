@@ -213,6 +213,12 @@ func validateConfig(c *Config) error {
 		if b.Image != "" && !iconName.MatchString(b.Image) {
 			return fmt.Errorf("ボタン「%s」の画像の名前が正しくありません", name)
 		}
+		if b.Model != "" && !modelName.MatchString(b.Model) {
+			return fmt.Errorf("ボタン「%s」のモデルの名前が正しくありません", name)
+		}
+		if !modelViews[b.View] {
+			return fmt.Errorf("ボタン「%s」の view は full か face にしてください（上半身なら省略します）", name)
+		}
 		if b.Status != "" && b.StatusCmd != "" {
 			return fmt.Errorf("ボタン「%s」: status と statusCmd はどちらか 1 つにしてください", name)
 		}

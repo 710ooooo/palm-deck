@@ -59,6 +59,10 @@ func splitArg(s string) (name, arg string) {
 	return name, arg
 }
 
+func (b Button) hasAction() bool {
+	return b.Action != "" || b.Keys != "" || b.Text != "" || b.Open != "" || b.Cmd != ""
+}
+
 func run(c *Config, b Button) (string, error) {
 	switch {
 	case b.Action != "":

@@ -45,6 +45,14 @@
   button.fill .label, button.fill .sub { position: relative; z-index: 1; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
   button.fill::after { content: ""; position: absolute; inset: 40% 0 0; z-index: 0;
     background: linear-gradient(transparent, rgb(0 0 0 / .55)); pointer-events: none; }
+  /* キャラを出すマス */
+  .character { width: 100%; height: 100%; display: block; }
+  .stagemsg { position: absolute; inset: 0; display: grid; place-content: center; padding: 8px; font-size: 13px; opacity: .8; }
+  button.chara .label:empty { display: none; }
+  button.chara.bare::after { display: none; }
+  button.chara.live::before { content: "● ON AIR"; position: absolute; top: 8px; left: 8px; z-index: 1;
+    padding: 2px 8px; border-radius: 999px; background: #dc2626; font-size: 11px; font-weight: 700; }
+  body:has(#settings.open) #grid { display: none; } /* 設定中はキャラも止める */
   .tile .ti img { width: 30px; height: 30px; object-fit: contain; display: block; }
   .label { font-size: clamp(11px, 3.2vw, 15px); font-weight: 600; max-width: 100%; padding: 0 6px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -255,6 +263,7 @@ function render() {
   grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
 
   shownEls = {};
+  dropCharacters(cfg);
   const shown = visible(cfg, page);
   if (!shown.length) {
     grid.innerHTML = '<div id="setup">このページに表示するボタンがありません<br>右上の ⚙️ から選んでください</div>';
@@ -263,17 +272,89 @@ function render() {
   grid.replaceChildren(...shown.map(b => {
     const el = document.createElement("button");
     el.innerHTML = `<span class="icon"></span><span class="label"></span><span class="sub"></span>`;
-    el.querySelector(".label").textContent = b.label || b.id;
+    el.querySelector(".label").textContent = b.label || (b.model ? "" : b.id);
     const [w, h] = spanOf(b, cols);
     el.style.gridColumn = `span ${w}`;
     el.style.gridRow = `span ${h}`;
     if (w * h > 1) el.classList.add("big");
     el.addEventListener("click", () => press(el, b));
     shownEls[b.id] = { el, b };
+    if (b.model) showCharacter(el, b);
     applyState(el, b, null);
     return el;
   }));
+  refreshMood();
 }
+
+// ---- キャラ（VRM） ----
+// 描画のプログラムもモデルも大きいので、キャラのあるページを初めて開いたときに読み込み、
+// ページを切り替えても捨てずに使い回す。画面に出ていない間は character.js が動きを止める
+const characters = new Map(); // ボタンの id → { key, chara, error }
+
+function showCharacter(el, b) {
+  const stage = el.querySelector(".icon");
+  el.classList.add("chara");
+  el.classList.toggle("bare", !b.label && !b.hasStatus);
+  let c = characters.get(b.id);
+  if (!c) {
+    c = { key: b.model + b.view, chara: null, error: "" };
+    characters.set(b.id, c);
+    import("./character.js").then(async m => {
+      if (characters.get(b.id) !== c) return; // 読み込んでいる間に、設定から消えた
+      c.chara = m.createCharacter({ url: "/api/model/" + b.model, headers: { "X-Token": token || "" }, view: b.view });
+      await c.chara.ready;
+    }).catch(e => {
+      c.chara?.dispose();
+      c.chara = null;
+      c.error = e instanceof TypeError ? "PCに接続できません" : e.message;
+    }).finally(() => {
+      const now = shownEls[b.id];
+      if (characters.get(b.id) === c && now) fillStage(now.el.querySelector(".icon"), c);
+    });
+  }
+  fillStage(stage, c);
+}
+
+function fillStage(stage, c) {
+  c.chara?.ready.then(() => stage.replaceChildren(c.chara.canvas), () => {});
+  const msg = document.createElement("span");
+  msg.className = "stagemsg";
+  msg.textContent = c.error ? "⚠ " + c.error : "読み込み中…";
+  stage.replaceChildren(msg);
+}
+
+// 設定から消えたキャラ、モデルが変わったキャラ、読み込みに失敗したキャラ（次に開いたときにやり直す）を捨てる
+function dropCharacters(cfg) {
+  for (const [id, c] of characters) {
+    const b = cfg.buttons.find(b => b.id === id && b.model && !b.hidden);
+    if (b && c.key === b.model + b.view && !c.error) continue;
+    c.chara?.dispose();
+    characters.delete(id);
+  }
+}
+
+const shownCharacters = () => Object.keys(shownEls).filter(id => characters.has(id));
+const react = type => { for (const id of shownCharacters()) characters.get(id).chara?.react(type); };
+
+// 曲の再生中や配信中など、PC の様子をキャラに伝える
+let moodBusy = false;
+async function refreshMood() {
+  if (moodBusy || !token || document.hidden || isOpen() || !shownCharacters().length) return;
+  moodBusy = true;
+  try {
+    const mood = await api("/api/mood");
+    for (const id of shownCharacters()) {
+      characters.get(id).chara?.setMood(mood);
+      shownEls[id].el.classList.toggle("live", !!mood.live);
+    }
+  } catch {}
+  moodBusy = false;
+}
+
+// 触った所をキャラが目で追う
+addEventListener("pointerdown", e => {
+  for (const id of shownCharacters()) characters.get(id).chara?.lookAt(e.clientX, e.clientY);
+});
 
 // アイコンを入れる。画像があれば画像、なければ絵文字（on のときの絵文字があればそれを優先）
 function setIcon(span, b, on) {
@@ -297,8 +378,8 @@ function applyState(el, b, st) {
   const on = !!st?.on;
   el.classList.toggle("on", on);
   // on のときの絵文字を出している間は、ふつうの大きさに戻す
-  el.classList.toggle("fill", !!(b.imageFill && b.image && !(on && b.onIcon)));
-  setIcon(el.querySelector(".icon"), b, on);
+  el.classList.toggle("fill", !!(b.model || (b.imageFill && b.image && !(on && b.onIcon))));
+  if (!b.model) setIcon(el.querySelector(".icon"), b, on);
   el.style.setProperty("--c", (on && b.onColor) || b.color || "#334155");
   el.querySelector(".sub").textContent = st?.error ? "⚠ 未接続" : (st?.text || "");
   el.dataset.error = st?.error || "";
@@ -306,14 +387,18 @@ function applyState(el, b, st) {
 
 async function press(btn, b) {
   navigator.vibrate?.(15);
+  // 動作のないキャラは、触ると反応するだけ
+  if (b.model && !b.hasAction) return characters.get(b.id)?.chara?.react(Math.random() < 0.5 ? "wave" : "hop");
   try {
     const r = await api(`/api/run/${encodeURIComponent(b.id)}`, { method: "POST" });
     btn.classList.add(r.ok ? "ok" : "ng");
+    react(r.ok ? "ok" : "ng");
     if (!r.ok) toast(r.message || "失敗しました");
     showAudio(r.audio);
     if (r.state) applyState(btn, b, r.state);
   } catch (e) {
     btn.classList.add("ng");
+    react("ng");
     toast("PCに接続できません");
   }
   setTimeout(() => btn.classList.remove("ok", "ng"), 250);
@@ -438,7 +523,7 @@ function makeTile(i) {
   t.innerHTML = `<span class="ti"></span><span class="tl"></span>`;
   setIcon(t.querySelector(".ti"), b, false);
   applySpan(t);
-  t.querySelector(".tl").textContent = b.label || b.id;
+  t.querySelector(".tl").textContent = b.label || (b.model ? "キャラ" : b.id);
   t.addEventListener("pointerdown", e => {
     if (e.button > 0) return;
     drag = { el: t, x0: e.clientX, y0: e.clientY, ghost: null, toPage: null };
@@ -562,6 +647,7 @@ document.getElementById("colPlus").addEventListener("click", () => { draft.colum
 
 load();
 setInterval(refreshStatus, 2000);
+setInterval(refreshMood, 3000);
 // 編集中に画面を開き直しても、編集内容を消さない
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !isOpen()) load(); });
 </script>

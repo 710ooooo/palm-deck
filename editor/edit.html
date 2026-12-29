@@ -94,6 +94,12 @@
     border: 2px dashed var(--line); border-radius: 14px; }
   .hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
 
+  /* キャラのプレビュー */
+  .stage { height: 260px; border-radius: 12px; background: var(--c, #334155); overflow: hidden; display: grid; place-items: center;
+    border: 2px dashed transparent; }
+  .stage.drop { border-color: #fff; }
+  .stage .character { width: 100%; height: 256px; display: block; }
+
   /* ボタンの設定 */
   #form .none { color: var(--muted); text-align: center; margin-top: 60px; }
   fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 0 0 14px; display: grid; gap: 10px; }
@@ -150,6 +156,8 @@
     <div class="toolbar">
       <button class="btn" id="addButton">＋ 空のボタン</button>
       <select id="template"><option value="">＋ 用意されたボタンから追加…</option></select>
+      <button class="btn" id="addCharacter" title="VRM ファイル（VRoid Studio などで作れる 3D モデル）を選びます">＋ キャラ（VRM）</button>
+      <input type="file" id="modelFile" accept=".vrm" hidden>
       <button class="btn" id="fetchLogos" title="Zoom・OBS・YouTube・Spotify・Discord の「開く」ボタンに、公式サイトのアイコンを入れます">アプリのロゴを取得</button>
     </div>
     <div id="grid"></div>
@@ -380,6 +388,7 @@ function kindText(b) {
   if (b.text) return "入力: " + b.text;
   if (b.open) return "開く: " + b.open;
   if (b.cmd) return "コマンド";
+  if (b.model) return "触ると反応";
   return "動作なし";
 }
 
@@ -400,7 +409,7 @@ function renderGrid() {
     t.draggable = true;
     t.innerHTML = `<span class="ti"></span><span class="tl"></span><span class="kind"></span>`;
     setIcon(t.querySelector(".ti"), b);
-    t.querySelector(".tl").textContent = b.label || b.id;
+    t.querySelector(".tl").textContent = b.label || (b.model ? "キャラ" : b.id);
     t.querySelector(".kind").textContent = kindText(b);
     t.addEventListener("click", () => { sel = b; renderGrid(); renderForm(); });
     t.addEventListener("dragstart", e => {
@@ -617,6 +626,72 @@ function iconEditor(b) {
   return box;
 }
 
+// ---- キャラ（VRM） ----
+async function uploadModel(file) {
+  const res = await fetch("/api/edit/model", { method: "POST", headers: { "X-Edit-Token": EDIT_TOKEN }, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `エラー (${res.status})`);
+  return data.name;
+}
+
+// モデルを選んで PC の設定フォルダに入れ、できた名前を use に渡す
+let useModel = null;
+async function takeModel(file, use) {
+  if (!file) return;
+  toast("モデルを読み込んでいます…");
+  try { use(await uploadModel(file)); } catch (e) { toast(e.message); }
+}
+function pickModel(use) { useModel = use; $("modelFile").click(); }
+$("modelFile").addEventListener("change", e => { takeModel(e.target.files[0], useModel); e.target.value = ""; });
+
+$("addCharacter").addEventListener("click", () => pickModel(model => {
+  addButton({ id: uniqueId("chara"), label: "", icon: "🧍", color: "#334155", w: 3, h: 2, model });
+  toast("キャラを追加しました。「保存」を押すと反映されます");
+}));
+
+let preview = null; // { model, chara, info }。設定を描き直しても、同じモデルなら読み込み直さない
+
+function closePreview() {
+  preview?.chara?.dispose();
+  preview = null;
+}
+
+function characterEditor(b) {
+  const box = el(`<div style="display:grid;gap:8px"><div class="stage" title="VRM ファイルをここにドロップできます">読み込み中…</div>
+    <span class="help" data-a="info"></span>
+    <div class="actions"><button class="btn" type="button" data-a="pick">別のモデルを選ぶ</button>
+    <button class="btn" type="button" data-a="wave">手を振る</button><button class="btn" type="button" data-a="ok">うなずく</button><button class="btn" type="button" data-a="ng">困る</button></div></div>`);
+  const stage = box.querySelector(".stage");
+  const info = box.querySelector("[data-a=info]");
+  if (preview?.model !== b.model) {
+    closePreview();
+    const p = preview = { model: b.model, chara: null };
+    p.ready = import("/character.js").then(m => {
+      if (preview !== p) throw new Error("");
+      p.chara = m.createCharacter({ url: "/api/edit/model/" + b.model, headers: { "X-Edit-Token": EDIT_TOKEN }, view: b.view });
+      return p.chara.ready;
+    });
+  }
+  const p = preview;
+  p.ready.then(meta => {
+    if (preview !== p) return;
+    stage.replaceChildren(p.chara.canvas);
+    p.chara.setView(b.view);
+    info.textContent = [meta.name, meta.author && `作者: ${meta.author}`].filter(Boolean).join(" / ");
+  }, e => { if (preview === p) stage.textContent = "⚠ 表示できません: " + e.message; });
+
+  refreshPreview = () => stage.style.setProperty("--c", b.color || "#334155");
+  refreshPreview();
+  const use = model => { b.model = model; markDirty(); renderAll(); };
+  box.querySelector("[data-a=pick]").addEventListener("click", () => pickModel(use));
+  for (const a of ["wave", "ok", "ng"]) box.querySelector(`[data-a=${a}]`).addEventListener("click", () => p.chara?.react(a));
+  stage.addEventListener("pointerdown", e => p.chara?.lookAt(e.clientX, e.clientY));
+  stage.addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); stage.classList.add("drop"); } });
+  stage.addEventListener("dragleave", () => stage.classList.remove("drop"));
+  stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drop"); takeModel(e.dataTransfer.files[0], use); });
+  return box;
+}
+
 // 「〜を開く」ボタンに、そのアプリの公式サイトのアイコンを入れる
 $("fetchLogos").addEventListener("click", async e => {
   const targets = cfg().buttons.filter(b => /^(zoom|obs|yt|sp|dc)-open(-\d+)?$/.test(b.id));
@@ -664,6 +739,7 @@ function catalogPicker(items, value, onChange) {
 function renderForm() {
   const form = $("form");
   const b = sel;
+  if (!b?.model) closePreview();
   if (!b) {
     form.innerHTML = '<p class="none">ボタンを選ぶと、ここで設定できます</p>';
     return;
@@ -672,12 +748,18 @@ function renderForm() {
 
   // 見た目
   const look = el(`<fieldset><legend>見た目</legend></fieldset>`);
+  const name = field(b.model ? "名前（空なら出しません）" : "名前", bindInput(el(`<input>`), () => b.label, v => (b.label = v)));
+  if (b.model) {
+    const view = select([["", "上半身"], ["full", "全身"], ["face", "顔"]], b.view || "");
+    view.addEventListener("change", () => { b.view = view.value || undefined; preview?.chara?.setView(b.view); markDirty(); });
+    look.append(field("キャラ", characterEditor(b)), field("写し方", view), name);
+  } else {
+    look.append(name, field("アイコン", iconEditor(b)),
+      field("絵文字（画像がないときに使います）", bindInput(el(`<input>`), () => b.icon, v => { b.icon = v; refreshPreview(); }),
+        "Windows は Win + . 、Mac は Ctrl + ⌘ + Space で入力できます"));
+  }
   look.append(
-    field("名前", bindInput(el(`<input>`), () => b.label, v => (b.label = v))),
-    field("アイコン", iconEditor(b)),
-    field("絵文字（画像がないときに使います）", bindInput(el(`<input>`), () => b.icon, v => { b.icon = v; refreshPreview(); }),
-      "Windows は Win + . 、Mac は Ctrl + ⌘ + Space で入力できます"),
-    field("色", colorPicker(() => b.color, v => { b.color = v; refreshPreview(); })),
+    field(b.model ? "背景の色" : "色", colorPicker(() => b.color, v => { b.color = v; refreshPreview(); })),
   );
   const pageSel = select(cfg().pages.map(p => [p, p]), b.page);
   pageSel.addEventListener("change", () => { b.page = pageSel.value; page = b.page; markDirty(); renderAll(); });
