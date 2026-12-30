@@ -50,6 +50,8 @@ type Button struct {
 	Text   string `json:"text,omitempty"`   // 文字を入力する
 	Enter  bool   `json:"enter,omitempty"`  // text を入力したあと Enter を押す
 
+	Say string `json:"say,omitempty"` // 押したときに話すセリフ。何行かあれば、その中から選ぶ
+
 	// 状態の表示。どちらか 1 つを書く
 	Status    string `json:"status,omitempty"`    // 組み込みの状態 (obs.streaming, spotify.track など)
 	StatusCmd string `json:"statusCmd,omitempty"` // 状態を調べるシェルコマンド（on/off か、表示する文字を出力する）
@@ -60,10 +62,11 @@ type Button struct {
 }
 
 type Config struct {
-	Columns int        `json:"columns"`
-	Pages   []string   `json:"pages,omitempty"` // ページの並び順
-	OBS     *OBSConfig `json:"obs,omitempty"`
-	Buttons []Button   `json:"buttons"`
+	Columns int          `json:"columns"`
+	Pages   []string     `json:"pages,omitempty"` // ページの並び順
+	OBS     *OBSConfig   `json:"obs,omitempty"`
+	Voice   *VoiceConfig `json:"voice,omitempty"`
+	Buttons []Button     `json:"buttons"`
 }
 
 // スマホに返すボタン情報（実行内容は渡さない）
@@ -83,6 +86,7 @@ type publicButton struct {
 	OnColor   string `json:"onColor,omitempty"`
 	HasStatus bool   `json:"hasStatus,omitempty"`
 	HasAction bool   `json:"hasAction,omitempty"`
+	HasSay    bool   `json:"hasSay,omitempty"`
 	Hidden    bool   `json:"hidden,omitempty"`
 }
 
@@ -91,6 +95,7 @@ type server struct {
 	configPath string
 	iconDir    string // 画像アイコンの置き場所
 	modelDir   string // キャラの 3D モデルの置き場所
+	voice      *voicevox
 	token      string
 	editToken  string // 編集画面 (/edit) 用。起動するたびに変わる
 	port       string
@@ -112,7 +117,7 @@ func main() {
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	s := &server{configPath: filepath.Join(*dir, "buttons.json")}
+	s := &server{configPath: filepath.Join(*dir, "buttons.json"), voice: newVoicevox()}
 	if err := ensureConfig(s.configPath); err != nil {
 		log.Fatal(err)
 	}
@@ -135,6 +140,7 @@ func main() {
 	mux.HandleFunc("POST /api/run/{id}", s.auth(s.handleRun))
 	mux.HandleFunc("POST /api/layout", s.auth(s.handleLayout))
 	mux.HandleFunc("GET /api/mood", s.auth(s.handleMood))
+	mux.HandleFunc("POST /api/speak/{id}", s.auth(s.handleSpeak))
 	mux.HandleFunc("GET /api/model/{name}", s.auth(s.handleModel))
 	mux.HandleFunc("GET /edit", s.handleEdit)
 	mux.HandleFunc("GET /api/edit/config", s.editAuth(s.handleEditGet))
@@ -143,6 +149,8 @@ func main() {
 	mux.HandleFunc("POST /api/edit/icon", s.editAuth(s.handleIconUpload))
 	mux.HandleFunc("POST /api/edit/icon/fetch", s.editAuth(s.handleIconFetch))
 	mux.HandleFunc("POST /api/edit/model", s.editAuth(s.handleModelUpload))
+	mux.HandleFunc("POST /api/edit/speak", s.editAuth(s.handleEditSpeak))
+	mux.HandleFunc("POST /api/edit/voices", s.editAuth(s.handleEditVoices))
 	mux.HandleFunc("GET /api/edit/model/{name}", s.editAuth(s.handleModel))
 	mux.HandleFunc("GET /icons/{name}", s.handleIcon)
 

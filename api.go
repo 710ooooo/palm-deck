@@ -53,7 +53,7 @@ func (s *server) handleButtons(w http.ResponseWriter, r *http.Request) {
 	for i, b := range c.Buttons {
 		buttons[i] = publicButton{
 			ID: b.ID, Label: b.Label, Icon: b.Icon, Image: b.Image, ImageFill: b.ImageFill, Color: b.Color, Page: c.pageOf(b, pages),
-			W: b.W, H: b.H, Model: b.Model, View: b.View, HasAction: b.hasAction(),
+			W: b.W, H: b.H, Model: b.Model, View: b.View, HasAction: b.hasAction(), HasSay: len(sayLines(b.Say)) > 0,
 			OnIcon: b.OnIcon, OnColor: b.OnColor, HasStatus: b.Status != "" || b.StatusCmd != "",
 			Hidden: b.Hidden,
 		}
