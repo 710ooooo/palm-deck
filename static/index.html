@@ -385,14 +385,39 @@ function applyState(el, b, st) {
   el.dataset.error = st?.error || "";
 }
 
+// ---- セリフ ----
+let voice = null;
+let speakTurn = 0;
+function prepareVoice(cfg) {
+  if (!voice && cfg.buttons.some(b => b.hasSay)) import("./voice.js").then(m => { voice ||= m.createVoice(); }, () => {});
+}
+
+async function speak(b) {
+  if (!b.hasSay || !voice) return;
+  const my = ++speakTurn; // 続けて押したら、最後のセリフだけ話す
+  voice.stop();
+  try {
+    const s = await api(`/api/speak/${encodeURIComponent(b.id)}`, { method: "POST" });
+    if (my !== speakTurn || s.quiet || !s.text || document.hidden) return;
+    await voice.play(s, (track, clock) => {
+      for (const id of shownCharacters()) characters.get(id).chara?.speak(track, clock);
+    });
+  } catch (e) { console.warn("セリフを再生できません", e); }
+}
+
 async function press(btn, b) {
   navigator.vibrate?.(15);
+  voice?.unlock();
   // 動作のないキャラは、触ると反応するだけ
-  if (b.model && !b.hasAction) return characters.get(b.id)?.chara?.react(Math.random() < 0.5 ? "wave" : "hop");
+  if (b.model && !b.hasAction) {
+    characters.get(b.id)?.chara?.react(Math.random() < 0.5 ? "wave" : "hop");
+    return speak(b);
+  }
   try {
     const r = await api(`/api/run/${encodeURIComponent(b.id)}`, { method: "POST" });
     btn.classList.add(r.ok ? "ok" : "ng");
     react(r.ok ? "ok" : "ng");
+    if (r.ok) speak(b);
     if (!r.ok) toast(r.message || "失敗しました");
     showAudio(r.audio);
     if (r.state) applyState(btn, b, r.state);
@@ -411,6 +436,7 @@ async function load() {
   }
   try {
     current = await api("/api/buttons");
+    prepareVoice(current);
     render();
     refreshStatus();
   } catch (e) {

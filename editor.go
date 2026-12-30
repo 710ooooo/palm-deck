@@ -169,6 +169,9 @@ func validateConfig(c *Config) error {
 		}
 		pages[p] = true
 	}
+	if err := c.Voice.validate(); err != nil {
+		return err
+	}
 	ids := map[string]bool{}
 	for _, b := range c.Buttons {
 		name := b.Label
@@ -212,6 +215,9 @@ func validateConfig(c *Config) error {
 		}
 		if b.Image != "" && !iconName.MatchString(b.Image) {
 			return fmt.Errorf("ボタン「%s」の画像の名前が正しくありません", name)
+		}
+		if err := validateSay(b.Say); err != nil {
+			return fmt.Errorf("ボタン「%s」: %v", name, err)
 		}
 		if b.Model != "" && !modelName.MatchString(b.Model) {
 			return fmt.Errorf("ボタン「%s」のモデルの名前が正しくありません", name)

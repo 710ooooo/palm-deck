@@ -140,6 +140,19 @@
       <p class="help">OBS の「ツール → WebSocket サーバー設定」で「WebSocket サーバーを有効にする」をオンにしてください。「認証を有効にする」がオンなら、そこに出ているパスワードを入れます。</p>
     </div>
   </details>
+  <details class="obs" id="voiceBox">
+    <summary class="btn">声</summary>
+    <div class="pop">
+      <p class="help" id="voiceState"></p>
+      <label class="f">声<select id="voiceSpeaker"></select></label>
+      <p class="help" id="voiceCredit"></p>
+      <div class="actions"><button class="btn" type="button" id="voiceTest">聞いてみる</button><button class="btn" type="button" id="voiceReload">つなぎ直す</button></div>
+      <label class="check"><input type="checkbox" id="voiceLive"> OBS の配信・録画中も話す</label>
+      <p class="help">オフなら、声がマイクに入らないよう配信・録画中は黙ります。</p>
+      <label class="f">VOICEVOX の接続先<input id="voiceUrl" placeholder="http://127.0.0.1:50021"></label>
+      <p class="help">空なら、この PC の VOICEVOX につなぎます。</p>
+    </div>
+  </details>
   <span class="spacer"></span>
   <span id="saveState"></span>
   <button class="btn" id="reload">読み込み直す</button>
@@ -823,6 +836,15 @@ function renderForm() {
   }
   form.append(act);
 
+  // セリフ
+  const say = el(`<fieldset><legend>セリフ</legend></fieldset>`);
+  const sayTest = el(`<div class="actions"><button class="btn" type="button">聞いてみる</button></div>`);
+  sayTest.firstChild.addEventListener("click", () => listen(b.say || ""));
+  say.append(field(b.model ? "触ったときに話すこと（省略可）" : "押したときに話すこと（省略可）",
+    bindInput(el(`<textarea placeholder="${b.model ? "なあに？\nおつかれさま" : "曲を流すね"}"></textarea>`), () => b.say, v => (b.say = v || undefined)),
+    "スマホから声が出ます。1 行に 1 つ書くと、その中から毎回 1 つ選んで話します。動作に失敗したときは話しません。声は上の「声」で選びます"), sayTest);
+  form.append(say);
+
   // 状態の表示
   const st = el(`<fieldset><legend>状態の表示</legend></fieldset>`);
   const sk = statusKind(b);
@@ -897,6 +919,58 @@ async function tryButton(b) {
     toast(e.message);
   }
 }
+
+// ---- 声 ----
+let voicePlayer = null;
+import("/voice.js").then(m => { voicePlayer = m.createVoice(); });
+
+// 何も設定していなければ、buttons.json に voice を書かない
+function setVoice(key, value) {
+  const v = { ...cfg().voice, [key]: value };
+  for (const k in v) if (v[k] === undefined) delete v[k];
+  cfg().voice = Object.keys(v).length ? v : undefined;
+  markDirty();
+}
+
+async function listen(text) {
+  voicePlayer?.unlock();
+  try {
+    const s = await call("POST", "/api/edit/speak", { text, voice: cfg().voice });
+    if (!s.audio) toast("VOICEVOX につながらない（またはこの声を使えない）ので、ブラウザの読み上げで話します");
+    await voicePlayer?.play(s, (track, clock) => preview?.chara?.speak(track, clock));
+  } catch (e) { toast(e.message); }
+}
+
+function showCredit() {
+  const o = $("voiceSpeaker").selectedOptions[0];
+  $("voiceCredit").textContent = o && !$("voiceSpeaker").disabled
+    ? `配信や動画で使うときは「VOICEVOX:${o.textContent.replace(/（[^（]*）$/, "")}」のようなクレジット表記が必要です。条件はキャラごとの規約を確認してください。` : "";
+}
+
+async function loadVoices() {
+  const s = $("voiceSpeaker");
+  $("voiceUrl").value = cfg().voice?.url || "";
+  $("voiceLive").checked = !!cfg().voice?.speakLive;
+  $("voiceState").textContent = "VOICEVOX を探しています…";
+  try {
+    const { styles, default: def } = await call("POST", "/api/edit/voices", { url: cfg().voice?.url });
+    s.replaceChildren(...styles.map(v => new Option(v.name, v.id)));
+    s.disabled = false;
+    s.value = cfg().voice?.speaker ?? def;
+    $("voiceState").textContent = "✅ VOICEVOX につながっています";
+  } catch (e) {
+    s.replaceChildren(new Option("スマホの読み上げ機能", ""));
+    s.disabled = true;
+    $("voiceState").innerHTML = `VOICEVOX につながっていないので、スマホの読み上げ機能で話します。<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener" style="color:inherit">VOICEVOX</a>（無料）を入れて起動すると、キャラの声を選べて、口の形も声に合います。`;
+  }
+  showCredit();
+}
+$("voiceBox").addEventListener("toggle", () => { if ($("voiceBox").open) loadVoices(); });
+$("voiceReload").addEventListener("click", loadVoices);
+$("voiceTest").addEventListener("click", () => listen("こんにちは。今日もよろしくね"));
+$("voiceSpeaker").addEventListener("change", e => { setVoice("speaker", +e.target.value); showCredit(); });
+$("voiceLive").addEventListener("change", e => setVoice("speakLive", e.target.checked || undefined));
+$("voiceUrl").addEventListener("change", e => { setVoice("url", e.target.value.trim() || undefined); loadVoices(); });
 
 // ---- 上のバー ----
 $("colMinus").addEventListener("click", () => { cfg().columns--; markDirty(); renderAll(); });

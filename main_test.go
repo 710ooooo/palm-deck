@@ -283,6 +283,8 @@ func TestValidateConfig(t *testing.T) {
 		"不明な操作":  func(c *Config) { c.Buttons[0].Action = "nope" },
 		"キー":     func(c *Config) { c.Buttons[1].Keys = "ctrl+" },
 		"状態 2 つ": func(c *Config) { c.Buttons[0].StatusCmd = "date" },
+		"長いセリフ":  func(c *Config) { c.Buttons[0].Say = "短い\n" + strings.Repeat("あ", 201) },
+		"声の接続先":  func(c *Config) { c.Voice = &VoiceConfig{URL: "file:///etc/passwd"} },
 		"モデル名":   func(c *Config) { c.Buttons[2].Model = "../token" },
 		"写し方":    func(c *Config) { c.Buttons[2].View = "nope" },
 		"不明な状態":  func(c *Config) { c.Buttons[0].Status = "nope" },

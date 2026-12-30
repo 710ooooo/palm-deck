@@ -13,6 +13,8 @@ const BEAT = 2 * Math.PI * (110 / 60 / 2); // 曲に合わせた揺れ。曲の�
 const REACTIONS = { ok: 1.1, ng: 2.2, wave: 2.6, hop: 1.0 }; // 反応の長さ（秒）
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// 母音ごとの口の形（VRM の表情の名前）
+const VOWELS = { a: "aa", i: "ih", u: "ou", e: "ee", o: "oh" };
 const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 // 0 → 1 → 0。始まりと終わりをなめらかにする
 const envelope = (t, len, edge = 0.3) => smooth(t / edge) * smooth((len - t) / edge);
@@ -35,6 +37,8 @@ export function createCharacter({ url, headers = {}, view = "" }) {
   const level = { dance: 0, sing: 0, live: 0 };     // 0〜1。状態が変わったときに少しずつ切り替える
   const gaze = { x: 0, y: 0, toX: 0, toY: 0, until: 0 };
   let blinkAt = 2;
+  let talk = null;                                  // { track, clock }
+  const mouth = { a: 0, i: 0, u: 0, e: 0, o: 0 };
 
   const ready = load();
   ready.catch(() => {}); // 呼び出し側が見ていなくても「未処理のエラー」にしない
@@ -176,13 +180,29 @@ export function createCharacter({ url, headers = {}, view = "" }) {
     const face = vrm.expressionManager;
     if (!face) return;
     if (time > blinkAt + 0.16) blinkAt = time + 1.5 + Math.random() * 4;
-    const happy = Math.max(w.ok * 0.7, w.wave * 0.8, w.hop, level.live * 0.25);
+    const vowel = vowelNow();
+    // 笑顔の口と重なると大きく開きすぎるので、話している間は控えめにする
+    const happy = Math.max(w.ok * 0.7, w.wave * 0.8, w.hop, level.live * 0.25) * (talk ? 0.5 : 1);
     face.setValue("happy", happy);
     face.setValue("sad", w.ng);
     face.setValue("relaxed", level.dance * 0.5 * (1 - Math.max(happy, w.ng)));
-    face.setValue("aa", level.sing * 0.35 * Math.max(0, Math.sin(time * BEAT * 2) * Math.sin(time * 2.3)));
+    const hum = talk ? 0 : level.sing * 0.35 * Math.max(0, Math.sin(time * BEAT * 2) * Math.sin(time * 2.3));
+    for (const v in VOWELS) {
+      mouth[v] += ((v === vowel ? 0.85 : 0) - mouth[v]) * Math.min(1, dt * 22);
+      face.setValue(VOWELS[v], v === "a" ? Math.max(mouth.a, hum) : mouth[v]);
+    }
     // 笑顔で目を閉じるモデルが多いので、まばたきを重ねて目がめり込まないようにする
     face.setValue("blink", Math.max(0, 1 - Math.abs(time - blinkAt - 0.08) / 0.08) * (1 - Math.max(happy, w.ng)));
+  }
+
+  // 今の口の形（a i u e o か空）。時間割がないときは、それらしく動かす
+  function vowelNow() {
+    const t = talk?.clock();
+    if (t == null) { talk = null; return ""; }
+    if (!talk.track) return "aiueo "[Math.floor(Math.abs(Math.sin(Math.floor(t * 8) * 12.9898) * 43758.5) % 6)].trim();
+    let v = "";
+    for (const k of talk.track) { if (k.t > t) break; v = k.v; }
+    return v;
   }
 
   // ---- 描画 ----
@@ -215,6 +235,8 @@ export function createCharacter({ url, headers = {}, view = "" }) {
     ready, // 読み込みが終わると { name, author } になる
     react(type) { if (REACTIONS[type]) reaction = { type, t: 0 }; },
     setMood(m) { mood = m || {}; },
+    // 声に合わせて口を動かす。引数は voice.js の onStart と同じ
+    speak(track, clock) { talk = { track, clock }; },
     setView(v) { view = v || ""; resize(); },
     // 画面の (x, y) の方を見る
     lookAt(x, y) {
